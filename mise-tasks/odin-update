@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+#MISE description="Check for a newer Odin release and pin it in mise.toml"
+#USAGE flag "-c --check" help="Only report; exit 1 if a newer release (or a moved tag) is found"
+set -euo pipefail
+
+repo=https://github.com/odin-lang/Odin.git
+config="${MISE_PROJECT_ROOT:-.}/mise.toml"
+
+current_tag=$(sed -n 's/^odin_tag = "\(.*\)"$/\1/p' "$config")
+current_rev=$(sed -n 's/^odin_revision = "\(.*\)"$/\1/p' "$config")
+if [[ -z "$current_tag" || -z "$current_rev" ]]; then
+    echo "error: odin_tag/odin_revision not found under [vars] in $config" >&2
+    exit 2
+fi
+
+# Release tags are dev-YYYY-MM with an optional hotfix letter, so a plain
+# byte-order sort puts the newest last (dev-2026-11 < dev-2026-11a).
+tags=$(git ls-remote --tags "$repo" 'dev-*')
+latest_tag=$(sed -n 's#^[0-9a-f]*\trefs/tags/\(dev-[0-9]\{4\}-[0-9]\{2\}[a-z]\{0,1\}\)$#\1#p' <<<"$tags" |
+    LC_ALL=C sort | tail -n 1)
+if [[ -z "$latest_tag" ]]; then
+    echo "error: no dev-YYYY-MM tags found in $repo" >&2
+    exit 2
+fi
+
+# Prefer the peeled commit (^{}) in case the tag is annotated.
+rev_of() {
+    local peeled
+    peeled=$(awk -v r="refs/tags/$1^{}" '$2 == r { print $1 }' <<<"$tags")
+    if [[ -n "$peeled" ]]; then echo "$peeled"; else awk -v r="refs/tags/$1" '$2 == r { print $1 }' <<<"$tags"; fi
+}
+latest_rev=$(rev_of "$latest_tag")
+
+echo "pinned: $current_tag ($current_rev)"
+echo "latest: $latest_tag ($latest_rev)"
+
+if [[ "$current_tag" == "$latest_tag" && "$current_rev" == "$latest_rev" ]]; then
+    echo "Odin is up to date."
+    exit 0
+fi
+
+if [[ "$current_tag" == "$latest_tag" ]]; then
+    echo "warning: tag $latest_tag now points at a different commit than the pinned revision." >&2
+fi
+
+if [[ "${usage_check:-false}" == "true" ]]; then
+    echo "Run 'mise run odin-update' to pin $latest_tag."
+    exit 1
+fi
+
+sed -i.bak \
+    -e "s/^odin_tag = \".*\"$/odin_tag = \"$latest_tag\"/" \
+    -e "s/^odin_revision = \".*\"$/odin_revision = \"$latest_rev\"/" \
+    "$config"
+rm -f "$config.bak"
+echo "Pinned $latest_tag in mise.toml."
+
+mise install odin

@@ -1,0 +1,48 @@
+# The Odin release pinned for the local toolchain. `mise run update` bumps it.
+[vars]
+odin_tag = "dev-2026-11a"
+odin_revision = "9a6991685ddf663956d9836602eb421e141fc443"
+
+[tools]
+fd = "latest"
+watchexec = "latest"
+odin = "{{ vars.odin_tag }}"
+
+[hooks]
+enter = "mise run install"
+
+[tasks.clean]
+description = "Clean all build artifacts"
+run = ["rm -rf dist"]
+
+[tasks.build-local]
+description = "Build the local macOS binary"
+# Skipped when the binary is newer than every source; mise.toml covers the
+# pinned Odin version.
+sources = ["src/**/*.odin", "mise.toml"]
+outputs = ["dist/darwin-arm64/koboltwise"]
+run = [
+    "mkdir -p dist/darwin-arm64",
+    "odin build src -out:dist/darwin-arm64/koboltwise -target:darwin_arm64 -o:speed -vet -strict-style",
+]
+
+[tasks.build]
+description = "Build for all release targets"
+depends = ["build-local"]
+
+[tasks.update]
+description = "Pin the latest Odin release in mise.toml"
+run = ["mise run odin-update"]
+
+[tasks.test]
+description = "Run tests"
+run = "odin test src -vet -strict-style -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true"
+
+[tasks.watch]
+description = "Rebuild and test on source changes"
+run = "watchexec -e odin -- mise run test build-local"
+
+[tasks.install]
+description = "Install the local macOS binary to ~/.local/bin"
+depends = ["test", "build-local"]
+run = "cp dist/darwin-arm64/koboltwise $HOME/.local/bin/"
