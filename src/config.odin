@@ -79,9 +79,9 @@ load_config :: proc(path: string) -> (cfg: Config, ok: bool) {
 	cfg.state_path = default_state_path()
 
 	if os.exists(path) {
-		m, _, loaded := ini.load_map_from_path(path, context.allocator)
-		if !loaded {
-			fmt.eprintfln("error: could not read config file %s", path)
+		m, err := ini.load_map_from_path(path, context.allocator)
+		if err != nil {
+			fmt.eprintfln("error: could not read config file %s: %v", path, err)
 			return cfg, false
 		}
 		if v := ini_get(m, "kobo", "mount"); v != "" {
